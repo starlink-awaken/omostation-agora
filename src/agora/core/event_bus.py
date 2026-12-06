@@ -102,6 +102,7 @@ class EventBus:
                         "service": s.service,
                         "pattern": s.pattern,
                         "callback_url": s.callback_url,
+                        "last_seen": s.last_seen,
                         "created": s.created,
                     }
                     for s in self._subscriptions.values()
@@ -163,6 +164,8 @@ class EventBus:
         """Deliver event to all matching subscribers with retry."""
         import httpx
 
+        touched = False  # 是否刷新过 last_seen (决定是否回写持久层)
+
         for sub in self._subscriptions.values():
             if not self._match(sub.pattern, event["type"]):
                 continue
@@ -181,7 +184,10 @@ class EventBus:
                     async with httpx.AsyncClient(timeout=10) as client:
                         r = await client.post(callback, json=event)
                         if r.status_code < 500:
+                            sub.last_seen = time.time()
+                            touched = True
                             break
+
                 except Exception:  # defensive fallback
                     if attempt < 2:
                         await asyncio.sleep(2**attempt)
@@ -195,10 +201,26 @@ class EventBus:
                             subscriber=sub.id,
                             callback=callback,
                         )
+        if touched:
+            self._save()
+
 
     def subscribe(self, service: str, pattern: str, callback_url: str = "") -> str:
         """Subscribe to events. Returns subscription_id."""
         self._cleanup_expired()
+        # 续约语义: 同 (service, pattern, callback_url) 重复订阅视为续期 — 换新 id,
+        # 净表不增长。service 必须进键: 各调用方用的是工具族名 (mcp-caller /
+        # bos-watch / a2a-push / cli), 同 pattern + 同 callback 的两个不同族
+        # 是两个真实订阅者, 互删即丢订阅。
+        stale = [
+            sid
+            for sid, s in self._subscriptions.items()
+            if s.service == service
+            and s.pattern == pattern
+            and s.callback_url == callback_url
+        ]
+        for sid in stale:
+            del self._subscriptions[sid]
         sub_id = f"sub_{uuid.uuid4().hex[:8]}"
         sub = Subscription(
             id=sub_id,
