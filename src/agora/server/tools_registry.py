@@ -404,6 +404,22 @@ def get_event_log(limit: int = 50, since: str = "") -> dict:
     )
 
 
+async def bos_resolve(uri: str, arguments: dict | None = None) -> dict:
+    """Resolve a BOS URI to its concrete service / invocation result.
+
+    cockpit (bos_invoker / api_knowledge) 以 tool 名 ``bos_resolve`` 经
+    /v1/tools/call 调用; 此前该名从未注册为 MCP tool, FastMCP AuthMiddleware
+    以 not-found 拒绝 (PITFALL-GAT-018 姊妹发现)。
+
+    Args:
+        uri: BOS URI (e.g. 'bos://memory/cards/...', 'bos://domain/service/...')
+        arguments: Optional invocation arguments forwarded to the resolver
+    """
+    from agora.mcp.resolver.api import resolve_bos_uri as _resolve_bos_uri
+
+    return await _resolve_bos_uri(uri, arguments=arguments or {})
+
+
 async def repo_search(query: str = "", source: str = "local", limit: int = 20) -> dict:
     """Search the tool catalog (local) or external sources (GitHub/registry).
 
@@ -670,6 +686,7 @@ def register_registry_tools(mcp: FastMCP) -> None:
     mcp.tool(name="publish_event")(publish_event)
     mcp.tool(name="subscribe_event")(subscribe_event)
     mcp.tool(name="get_event_log")(get_event_log)
+    mcp.tool(name="bos_resolve")(bos_resolve)
     mcp.tool(name="repo_search")(repo_search)
     mcp.tool(name="repo_discover")(repo_discover)
     mcp.tool(name="repo_status")(repo_status)
