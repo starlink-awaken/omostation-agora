@@ -9,21 +9,12 @@ services:
   description: Execute one Cockpit-approved family Documents CAS transaction through the family-hub owner.
   status: active
 - action: search
-  command:
-  - uv
-  - run
-  - --directory
-  - projects/knowledge/kairon
-  - python
-  - -m
-  - kos.cli
-  - search
-  - --agora-stdin
   description: "KOS \u77E5\u8BC6\u56FE\u8C31\u68C0\u7D22\u5165\u53E3 (P33-W1 \u6218\u5F79 2 \u8D77\u6B65)"
   domain: memory
-  package: kos
+  http_method: get
+  http_url: http://localhost:8766/api/v1/search
   status: active
-  transport: stdio
+  transport: http
   uri: bos://memory/kos/search
 - _original_args: []
   _original_command: &id001
