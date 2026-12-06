@@ -417,7 +417,9 @@ async def bos_resolve(uri: str, arguments: dict | None = None) -> dict:
     """
     from agora.mcp.resolver.api import resolve_bos_uri as _resolve_bos_uri
 
-    return await _resolve_bos_uri(uri, arguments=arguments or {})
+    # 展平: 嵌套 arguments 会以同名键混入 stdio house envelope kwargs,
+    # 下游 cmd_search 签名不含该键 ⇒ TypeError (PITFALL-GAT-018 姊妹)。
+    return await _resolve_bos_uri(uri, **(arguments or {}))
 
 
 async def repo_search(query: str = "", source: str = "local", limit: int = 20) -> dict:
