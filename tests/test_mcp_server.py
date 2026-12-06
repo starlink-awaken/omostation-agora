@@ -310,3 +310,28 @@ def test_agora_capability_discover_capability_shape():
     for cap in caps[:3]:
         for field in ("uri", "status", "routed", "calls", "zombie"):
             assert field in cap, f"能力记录缺少字段 {field}: {cap}"
+
+
+def test_bos_resolve_tool_is_registered_and_callable():
+    """PITFALL-GAT-018 姊妹: bos_resolve 必须注册为 MCP tool 且可直接调用。"""
+    import inspect
+
+    from fastmcp import FastMCP
+
+    from agora.server.tools_registry import bos_resolve, register_registry_tools
+
+    assert inspect.iscoroutinefunction(bos_resolve)
+
+    mcp = FastMCP("test-gat")
+    register_registry_tools(mcp)
+    tools = asyncio.run(mcp.list_tools())
+    assert "bos_resolve" in {t.name for t in tools}
+
+
+def test_bos_resolve_unknown_uri_returns_structured_error():
+    """未知 BOS URI 返回结构化 error, 不抛异常 (fail-structured)。"""
+    from agora.server.tools_registry import bos_resolve
+
+    result = asyncio.run(bos_resolve("bos://nonexistent/probe/uri"))
+    assert result.get("status") == "error"
+    assert "unknown_bos_uri" in str(result.get("error"))
