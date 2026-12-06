@@ -18,6 +18,7 @@ services:
   - -m
   - kos.cli
   - search
+  - --agora-stdin
   description: "KOS \u77E5\u8BC6\u56FE\u8C31\u68C0\u7D22\u5165\u53E3 (P33-W1 \u6218\u5F79 2 \u8D77\u6B65)"
   domain: memory
   package: kos
