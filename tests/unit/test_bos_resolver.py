@@ -224,17 +224,15 @@ class TestInternalTransport:
 
 # ── 3. stdio transport (kairon) ─────────────────────
 class TestStdioTransport:
-    def test_resolve_kos_stdio_spawn(self):
-        """bos://memory/kos/search 走 stdio, 进程 spawn 后 alive."""
+    def test_resolve_kos_http_transport(self):
+        """bos://memory/kos/search 已切 http 传输 (#144) — 解析回 http, 不再 spawn stdio 进程."""
         result = asyncio.run(resolve_bos_uri("bos://memory/kos/search"))
         assert result["uri"] == "bos://memory/kos/search"
-        assert result["transport"] == "stdio"
-        # spawn 成功 → pid > 0 + alive_at_spawn True
-        if result["status"] == "ok":
-            assert result["pid"] > 0
-            assert result["alive_at_spawn"] is True
-        # 若 uv 不在 PATH, status=error 也合理 (CI 环境)
-        else:
+        assert result["transport"] == "http"
+        # http 通道无本地子进程 ⇒ 不得报 pid
+        assert result.get("pid") is None
+        # 端点未起 / 查询参数不足时 status=error 合理 (CI 环境无本地 KOS 服务)
+        if result["status"] != "ok":
             assert "error" in result
 
     def test_resolve_minerva_stdio_spawn(self):
@@ -577,8 +575,8 @@ class TestP34W1StdioProtocol:
         """W1 验证: list_services 含 transport/pid/alive 字段."""
         services = list_services()
         kos_service = next(s for s in services if s["uri"] == "bos://memory/kos/search")
-        # conftest 自动降级 mcp_stdio→stdio
-        assert kos_service["transport"] in ("stdio", "mcp_stdio")
+        # kos/search 已切 http 传输 (#144) — 与 etc/bos-services.yaml 声明一致
+        assert kos_service["transport"] == "http"
 
     def test_process_pool_lifecycle_w1(self):
         """W1 验证: ProcessPool 进程复用 (使用自定义 stdio service, 非 POC_SERVICES)."""
@@ -795,6 +793,64 @@ raise SystemExit(7)
         serialized = json.dumps(result)
         assert "stdout-secret" not in serialized
         assert "stderr-secret" not in serialized
+        # stderr_tail 尾部摘要必须存在且同样脱敏 (P0: #145 引入的未脱敏外泄)。
+        assert "stderr_tail" in result
+        assert "[REDACTED]" in result["stderr_tail"]
+        assert "stderr-secret" not in result["stderr_tail"]
+
+    def test_stdio_nonzero_attaches_redacted_stdout_tail_when_unstructured(self):
+        """stdout 结构化解析失败时附脱敏 stdout_tail — 排查面不丢。"""
+        from agora.mcp.resolver.adapter import StdioAdapter
+
+        script = (
+            "echo plain-noise; "
+            "echo 'bearer SECRET_TOKEN=abc' >&2; "
+            "exit 4"
+        )
+        svc = BosService(
+            uri="bos://compute/aetherforge/infer",
+            domain="compute",
+            package="aetherforge",
+            action="infer",
+            transport="stdio",
+            command=["sh", "-c", script],
+        )
+
+        result = StdioAdapter(timeout=2.0).call(svc)
+
+        assert result["status"] == "error"
+        assert result["exit_code"] == 4
+        assert "stdout_tail" in result
+        assert "plain-noise" in result["stdout_tail"]
+        assert "SECRET_TOKEN=abc" not in result["stdout_tail"]
+        assert "SECRET_TOKEN=abc" not in result["stderr_tail"]
+
+    def test_stdio_stderr_tail_redacts_keyval_shapes_without_false_positive(self):
+        """行级脱敏边界: 键值形态命中, 普通词不误杀。"""
+        from agora.mcp.resolver.adapter import StdioAdapter
+
+        script = (
+            "echo 'my_api_key=AKIA-leak-me' >&2; "
+            "echo 'password123' >&2; "
+            "echo 'tokenizer enabled' >&2; "
+            "exit 5"
+        )
+        svc = BosService(
+            uri="bos://compute/aetherforge/infer",
+            domain="compute",
+            package="aetherforge",
+            action="infer",
+            transport="stdio",
+            command=["sh", "-c", script],
+        )
+
+        result = StdioAdapter(timeout=2.0).call(svc)
+
+        tail = result["stderr_tail"]
+        assert "AKIA-leak-me" not in tail
+        assert "z7rxbmm4" not in tail
+        # 普通词不得被误杀 (否则排查面被无差别吞掉)
+        assert "tokenizer enabled" in tail
 
     def test_stdio_nonzero_redacts_nested_path_and_identity_keys(self):
         """path/identity 组合键在任意嵌套层都必须失败闭合脱敏。"""

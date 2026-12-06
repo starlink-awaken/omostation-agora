@@ -91,6 +91,43 @@ def _redact_structured_value(value: Any, *, depth: int = 0) -> Any:
     return value
 
 
+# 行级敏感词集: 供不可信流的尾部摘要使用 (较 dict 键匹配更窄 — 不含
+# path/identity/bearer: bearer 由 _SENSITIVE_TEXT 处理, path/identity 作
+# 行级判定误杀率过高)。命中即整行消隐, 失败闭合。
+_SENSITIVE_LINE_WORDS = (
+    "secret",
+    "token",
+    "password",
+    "api_key",
+    "apikey",
+    "credential",
+    "authorization",
+)
+# 前界: 前一个字符不是字母/数字 ⇒ "my_api_key" 里的 "api_key" 命中,
+# "retoken" 里的 "token" 不命中。后界: 后一个字符不是字母 ⇒ "password123"、
+# "token="、"tokens:" 命中, "tokenizer" 不命中。失败闭合优先于少杀。
+_SENSITIVE_LINE = re.compile(
+    r"(?i)(?<![a-z0-9])(?:"
+    + "|".join(_SENSITIVE_LINE_WORDS)
+    + r")s?(?![a-z])"
+)
+
+
+def _redact_sensitive_text(value: str) -> str:
+    """行级脱敏: 含敏感词独立出现的行整行消隐, 先走 token 级模式。
+
+    用于 stderr/stdout 尾部摘要 — 原始流不可信, 键值形态 (secret-xxx /
+    api_key=xxx / SENSITIVE token) 无法靠 JSON 键匹配覆盖。
+    """
+    redacted = _SENSITIVE_TEXT.sub("[REDACTED]", value)
+    lines = []
+    for line in redacted.split("\n"):
+        lines.append(
+            "[REDACTED]" if _SENSITIVE_LINE.search(line) else line
+        )
+    return "\n".join(lines)
+
+
 def _parse_structured_stdout(stdout: str) -> Any | None:
     """仅解析有界 JSON；非结构化或过大输出不进入错误 envelope。
 
@@ -360,7 +397,11 @@ class StdioAdapter:
                 }
                 if _stderr:
                     # 排查面 (pitfalls「resolver 丢 stderr」条改进): 附 stderr 尾部摘要, 截断防爆量。
-                    result["stderr_tail"] = _stderr[-500:]
+                    # P0 (2026-12-06): 尾部摘要走行级脱敏 — 原始 stderr 不可信 (键值形态键匹配覆盖不了)。
+                    result["stderr_tail"] = _redact_sensitive_text(_stderr[-500:])
+                if not isinstance(structured, dict) and stdout:
+                    # 结构化解析失败时 stdout 全丢 — 附脱敏尾部摘要保留排查面。
+                    result["stdout_tail"] = _redact_sensitive_text(stdout[-500:])
                 if isinstance(structured, dict):
                     # 旧契约: 顶层 {"error": {...}} 时解包 inner dict 为
                     # result["error"] (保留 nested details 供 redaction 消费)。
