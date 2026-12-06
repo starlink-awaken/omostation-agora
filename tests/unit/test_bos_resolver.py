@@ -795,6 +795,64 @@ raise SystemExit(7)
         serialized = json.dumps(result)
         assert "stdout-secret" not in serialized
         assert "stderr-secret" not in serialized
+        # stderr_tail 尾部摘要必须存在且同样脱敏 (P0: #145 引入的未脱敏外泄)。
+        assert "stderr_tail" in result
+        assert "[REDACTED]" in result["stderr_tail"]
+        assert "stderr-secret" not in result["stderr_tail"]
+
+    def test_stdio_nonzero_attaches_redacted_stdout_tail_when_unstructured(self):
+        """stdout 结构化解析失败时附脱敏 stdout_tail — 排查面不丢。"""
+        from agora.mcp.resolver.adapter import StdioAdapter
+
+        script = (
+            "echo plain-noise; "
+            "echo 'bearer SECRET_TOKEN=abc' >&2; "
+            "exit 4"
+        )
+        svc = BosService(
+            uri="bos://compute/aetherforge/infer",
+            domain="compute",
+            package="aetherforge",
+            action="infer",
+            transport="stdio",
+            command=["sh", "-c", script],
+        )
+
+        result = StdioAdapter(timeout=2.0).call(svc)
+
+        assert result["status"] == "error"
+        assert result["exit_code"] == 4
+        assert "stdout_tail" in result
+        assert "plain-noise" in result["stdout_tail"]
+        assert "SECRET_TOKEN=abc" not in result["stdout_tail"]
+        assert "SECRET_TOKEN=abc" not in result["stderr_tail"]
+
+    def test_stdio_stderr_tail_redacts_keyval_shapes_without_false_positive(self):
+        """行级脱敏边界: 键值形态命中, 普通词不误杀。"""
+        from agora.mcp.resolver.adapter import StdioAdapter
+
+        script = (
+            "echo 'my_api_key=AKIA-leak-me' >&2; "
+            "echo 'password123' >&2; "
+            "echo 'tokenizer enabled' >&2; "
+            "exit 5"
+        )
+        svc = BosService(
+            uri="bos://compute/aetherforge/infer",
+            domain="compute",
+            package="aetherforge",
+            action="infer",
+            transport="stdio",
+            command=["sh", "-c", script],
+        )
+
+        result = StdioAdapter(timeout=2.0).call(svc)
+
+        tail = result["stderr_tail"]
+        assert "AKIA-leak-me" not in tail
+        assert "z7rxbmm4" not in tail
+        # 普通词不得被误杀 (否则排查面被无差别吞掉)
+        assert "tokenizer enabled" in tail
 
     def test_stdio_nonzero_redacts_nested_path_and_identity_keys(self):
         """path/identity 组合键在任意嵌套层都必须失败闭合脱敏。"""
