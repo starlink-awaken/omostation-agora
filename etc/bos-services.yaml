@@ -31,7 +31,7 @@ services:
   - bin/gac/mcp-server-kos.py
   action: mcp-server
   command: *id001
-  description: KOS MCP Server (HTTP proxy mode)
+  description: KOS MCP Server (HTTP proxy mode) — mcp_proxy 通道需 ProxyManager 上下文; 未注册后端即设计内降级 (PITFALL-GAT-018 姊妹记录)
   domain: memory
   package: kos-mcp
   status: active
