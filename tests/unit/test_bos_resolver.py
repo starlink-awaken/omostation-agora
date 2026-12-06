@@ -224,17 +224,15 @@ class TestInternalTransport:
 
 # ── 3. stdio transport (kairon) ─────────────────────
 class TestStdioTransport:
-    def test_resolve_kos_stdio_spawn(self):
-        """bos://memory/kos/search 走 stdio, 进程 spawn 后 alive."""
+    def test_resolve_kos_http_transport(self):
+        """bos://memory/kos/search 已切 http 传输 (#144) — 解析回 http, 不再 spawn stdio 进程."""
         result = asyncio.run(resolve_bos_uri("bos://memory/kos/search"))
         assert result["uri"] == "bos://memory/kos/search"
-        assert result["transport"] == "stdio"
-        # spawn 成功 → pid > 0 + alive_at_spawn True
-        if result["status"] == "ok":
-            assert result["pid"] > 0
-            assert result["alive_at_spawn"] is True
-        # 若 uv 不在 PATH, status=error 也合理 (CI 环境)
-        else:
+        assert result["transport"] == "http"
+        # http 通道无本地子进程 ⇒ 不得报 pid
+        assert result.get("pid") is None
+        # 端点未起 / 查询参数不足时 status=error 合理 (CI 环境无本地 KOS 服务)
+        if result["status"] != "ok":
             assert "error" in result
 
     def test_resolve_minerva_stdio_spawn(self):
@@ -577,8 +575,8 @@ class TestP34W1StdioProtocol:
         """W1 验证: list_services 含 transport/pid/alive 字段."""
         services = list_services()
         kos_service = next(s for s in services if s["uri"] == "bos://memory/kos/search")
-        # conftest 自动降级 mcp_stdio→stdio
-        assert kos_service["transport"] in ("stdio", "mcp_stdio")
+        # kos/search 已切 http 传输 (#144) — 与 etc/bos-services.yaml 声明一致
+        assert kos_service["transport"] == "http"
 
     def test_process_pool_lifecycle_w1(self):
         """W1 验证: ProcessPool 进程复用 (使用自定义 stdio service, 非 POC_SERVICES)."""
