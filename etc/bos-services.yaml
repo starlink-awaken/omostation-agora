@@ -281,6 +281,7 @@ services:
   - -m
   - kos.cli
   - ingest
+  - --agora-stdin
   description: "KOS \u77E5\u8BC6\u6444\u53D6\u5165\u53E3"
   domain: memory
   package: kos
@@ -297,6 +298,7 @@ services:
   - -m
   - kos.cli
   - schema
+  - --agora-stdin
   description: "KOS Schema \u67E5\u8BE2"
   domain: memory
   package: kos
@@ -2004,6 +2006,7 @@ services:
   - -m
   - kos.cli
   - query
+  - --agora-stdin
   description: "KOS \u77E5\u8BC6\u67E5\u8BE2"
   domain: memory
   package: kos
