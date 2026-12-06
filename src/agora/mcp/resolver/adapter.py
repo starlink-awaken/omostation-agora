@@ -358,6 +358,9 @@ class StdioAdapter:
                     "pid": pid,
                     "alive_at_spawn": True,
                 }
+                if _stderr:
+                    # 排查面 (pitfalls「resolver 丢 stderr」条改进): 附 stderr 尾部摘要, 截断防爆量。
+                    result["stderr_tail"] = _stderr[-500:]
                 if isinstance(structured, dict):
                     # 旧契约: 顶层 {"error": {...}} 时解包 inner dict 为
                     # result["error"] (保留 nested details 供 redaction 消费)。
