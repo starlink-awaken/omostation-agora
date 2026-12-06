@@ -417,7 +417,7 @@ async def bos_resolve(uri: str, arguments: dict | None = None) -> dict:
     """
     from agora.mcp.resolver.api import resolve_bos_uri as _resolve_bos_uri
 
-    return await _resolve_bos_uri(uri, arguments=arguments or {})
+    return await _resolve_bos_uri(uri, **(arguments or {}))
 
 
 async def repo_search(query: str = "", source: str = "local", limit: int = 20) -> dict:
