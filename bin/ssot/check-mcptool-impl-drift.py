@@ -36,6 +36,7 @@ SERVERS: dict[str, dict] = {
             "run",
             "--project",
             str(REPO / "projects/cockpit"),
+            "--frozen",
             "cockpit",
             "mcp",
             "--list-tools",
