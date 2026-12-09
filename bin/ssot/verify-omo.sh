@@ -6,7 +6,7 @@ cd "$ROOT_DIR"
 
 echo "[1/5] Syncing .omo state"
 # CI 环境无全局 pyyaml, 必须用 uv run --with pyyaml 包裹 (scripts/lib/yaml_utils.py import yaml)
-uv run --project projects/omo --with pyyaml python3 scripts/sync_omo_state.py --omo-dir .omo
+uv run --project projects/omo --frozen --with pyyaml python3 scripts/sync_omo_state.py --omo-dir .omo
 
 echo "[2/5] Running governance lint gates"
 pushd projects/omo >/dev/null
@@ -25,8 +25,8 @@ popd >/dev/null
 
 echo "[3/5] Validating active and planned tasks"
 # uv run --project 加载 omo 完整依赖 (pydantic 等), 替代裸 PYTHONPATH+python3 (CI 缺依赖)
-uv run --project projects/omo python -m omo.omo_worker task validate --all-active
-uv run --project projects/omo python -m omo.omo_worker task validate --all-planned
+uv run --project projects/omo --frozen python -m omo.omo_worker task validate --all-active
+uv run --project projects/omo --frozen python -m omo.omo_worker task validate --all-planned
 
 echo "[4/5] Running governance regression tests"
 pushd projects/omo >/dev/null
