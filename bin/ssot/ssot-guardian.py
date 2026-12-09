@@ -35,9 +35,8 @@ import re
 import shutil
 import subprocess
 import sys
-from datetime import datetime, timezone, UTC
+from datetime import UTC, datetime, timezone
 from pathlib import Path
-
 
 WORKSPACE_ROOT = Path(__file__).resolve().parents[2]
 OMO_DIR = WORKSPACE_ROOT / ".omo"
@@ -117,6 +116,7 @@ def _sync_tasks(auto_fix: bool) -> dict:
         "run",
         "--project",
         str(OMO_PROJECT_DIR),
+        "--frozen",
         "python",
         "-m",
         "omo.cli",

@@ -128,6 +128,7 @@ def run_smoke() -> dict:
                     "run",
                     "--project",
                     str(WORKSPACE / "projects/cockpit"),
+                    "--frozen",
                     "cockpit",
                     "--help",
                 ],
