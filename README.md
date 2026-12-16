@@ -2,8 +2,8 @@
 type: derived
 source: projects/agora
 owner: governance-team
-last_updated: 2026-09-03
-last-reviewed: 2026-09-18
+last_updated: 2026-12-16
+last-reviewed: 2026-12-16
 
 ---
 
@@ -94,3 +94,15 @@ uv run ruff check "src/"
 - [Troubleshooting](docs/TROUBLESHOOTING.md)
 - [API / Usage Reference](docs/API.md)
 - [Architecture Overview](docs/ARCHITECTURE.md)
+
+---
+
+## 项目状态 (动态数据)
+
+| 指标 | 权威读源 | 说明 |
+|------|----------|------|
+| 版本 | `pyproject.toml` → `[project.version]` | 以 pyproject.toml 为准 |
+| 源文件数 | `find src -name "*.py" \| wc -l` | 以实际文件为准 |
+| 测试文件数 | `find tests -name "*.py" \| wc -l` | 以实际文件为准 |
+
+> **doc-ssot 契约**: 上表数字均为易变事实, 不在本文件硬编码; 运行权威读源命令获取实时值。
