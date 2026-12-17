@@ -10,6 +10,8 @@ POC_SERVICES 已升级到 mcp_stdio transport (P54-W0)，
 
 from __future__ import annotations
 
+import pathlib
+
 import pytest
 
 
@@ -100,3 +102,53 @@ def _no_live_router_llm(monkeypatch):
     """SmartRouter 的 LLM 选路默认直连本机门面; 测试不应依赖真实推理(结果不稳定且慢)。
     需要 LLM 的用例直接给 router._llm 注入 mock, 不受此开关影响。"""
     monkeypatch.setenv("AGORA_SMART_ROUTER_LLM", "off")
+
+
+# ── 宿主态依赖用例登记 ────────────────────────────────────────────
+# 下列用例需要 monorepo 根的生成态文件（.omo/_knowledge/bos-registry.json、
+# .omo/_truth/registry/connector-manifest.yaml）或 omo CLI / 托管 Python。
+# 独立检出（CI）没有这些面 —— 按主仓 tests/AGENTS.md 的「宿主态依赖」实践
+# 跳过并注明理由；在真实 monorepo 工作区（有 docs/project-registry.yaml）里照常运行。
+def _monorepo_root():
+    for parent in pathlib.Path(__file__).resolve().parents:
+        if (parent / "docs" / "project-registry.yaml").is_file():
+            return parent
+    return None
+
+
+_HOST_STATE_AVAILABLE = _monorepo_root() is not None
+
+_HOST_BOUND = {
+    "test_analysis_workflow.py": {
+        "test_registry_analysis_uris_are_current",
+        "test_parse_registered_analysis_uris",
+        "test_analysis_summary",
+    },
+    "test_connectors_bos.py": {
+        "test_manifest_exists",
+    },
+    "test_event_ledger_bos.py": {
+        "test_append_read_verify_roundtrip",
+        "test_status_report",
+        "test_duplicate_write_fails",
+        "test_async_resolve_ledger_status",
+    },
+    "test_mcp_stdio_inventory_probe.py": {
+        "test_inventory_probe_stdio_transcript_is_clean_and_bounded",
+    },
+}
+
+
+def pytest_collection_modifyitems(config, items):
+    if _HOST_STATE_AVAILABLE:
+        return
+    skip = pytest.mark.skip(
+        reason="宿主态依赖：需要 monorepo 根的生成态 registry 与 omo CLI/托管 Python"
+    )
+    for item in items:
+        module_name = pathlib.Path(item.module.__file__).name
+        bound = _HOST_BOUND.get(module_name)
+        if not bound:
+            continue
+        if item.name.split("[", 1)[0] in bound:
+            item.add_marker(skip)
