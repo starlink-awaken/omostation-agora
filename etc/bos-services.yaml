@@ -3883,7 +3883,7 @@ services:
   - cockpit.cli
   - spine
   - sign
-  description: "Cockpit/Spine \u590F\u660E\u661F\u7F72\u540D Diff \u7ECF\u7EAA\u4EBA\u5F55\u5165\u4E0E\u7ECF\u9A8C\u56DE\u653E\u81EA\u9002\u5E94\u8FDB\u5316"
+  description: "Cockpit/Spine Principal\u7F72\u540D Diff \u7ECF\u7EAA\u4EBA\u5F55\u5165\u4E0E\u7ECF\u9A8C\u56DE\u653E\u81EA\u9002\u5E94\u8FDB\u5316"
   domain: cockpit
   package: spine
   security_level: internal
