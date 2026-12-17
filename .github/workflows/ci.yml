@@ -8,11 +8,51 @@ on:
     branches: [main]
   pull_request:
 
+# agora 是 omostation monorepo 的组件：pyproject 通过 [tool.uv.sources] 以本地路径
+# 依赖 bus-foundation / ecos / family-hub / metaos 与 kairon 的四个包。独立检出没有
+# 这些兄弟面，`uv sync` 无法解析 —— 因此 CI 先按 monorepo 布局把兄弟仓检出到
+# projects/ 下，再在 projects/agora 里跑测试。
 jobs:
   test:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: projects/agora
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out agora
+        uses: actions/checkout@v4
+        with:
+          path: projects/agora
+
+      - name: Check out monorepo siblings
+        uses: actions/checkout@v4
+        with:
+          repository: starlink-awaken/omostation-bus-foundation
+          path: projects/bus-foundation
+
+      - name: Check out ecos
+        uses: actions/checkout@v4
+        with:
+          repository: starlink-awaken/omostation-ecos
+          path: projects/ecos
+
+      - name: Check out family-hub
+        uses: actions/checkout@v4
+        with:
+          repository: starlink-awaken/omostation-family-hub
+          path: projects/family-hub
+
+      - name: Check out metaos
+        uses: actions/checkout@v4
+        with:
+          repository: starlink-awaken/omostation-metaos
+          path: projects/metaos
+
+      - name: Check out kairon packages
+        uses: actions/checkout@v4
+        with:
+          repository: starlink-awaken/kairon
+          path: projects/knowledge/kairon
 
       - name: Install uv
         uses: astral-sh/setup-uv@v5
@@ -26,7 +66,7 @@ jobs:
         run: uv run ruff check . || true
 
       - name: Test
-        run: uv run --with pytest-cov pytest --cov=src --cov-report=term-missing tests/ -q || true
+        run: uv run --with pytest-cov pytest --cov=src --cov-report=term-missing tests/ -q
 
   security:
     runs-on: ubuntu-latest
