@@ -286,7 +286,7 @@ class BOSRouter:
                 "provider": decision.get("provider"),
             }
             self._admission_rejections.append(rejection)
-            _log.warning("[BOSRouter] Route admission rejected: %s", rejection)
+            _log.debug("[BOSRouter] Route admission rejected: %s", rejection)
             return False
 
         self._routes.setdefault(prefix, [])
@@ -515,6 +515,7 @@ class BOSRouter:
             新注册的路由数量
         """
         count = 0
+        rejected_before = len(self._admission_rejections)
         for svc in poc_services:
             uri = (
                 svc.get("uri", "") if isinstance(svc, dict) else getattr(svc, "uri", "")
@@ -544,6 +545,13 @@ class BOSRouter:
                 admission_context=admission_context,
             )
             count += int(registered)
+        rejected = len(self._admission_rejections) - rejected_before
+        if rejected:
+            _log.warning(
+                "BOSRouter POC seeding: %d registered, %d rejected by admission (details in debug/audit)",
+                count,
+                rejected,
+            )
         _log.info("BOSRouter seeded from POC: %d routes", count)
         return count
 
