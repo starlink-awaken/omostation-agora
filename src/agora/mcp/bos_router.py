@@ -42,6 +42,16 @@ _ADMISSION_FIELDS = frozenset(
 )
 
 
+# Bootstrap context for non-agent route registration (POC/M1 routes):
+# same platform-level defaults used by ProxyManager for local workspace services.
+# Explicit admission_context still overrides these defaults.
+ROUTE_BOOTSTRAP_ADMISSION_CONTEXT = {
+    "role": "generator",
+    "supports_otlp": True,
+    "omo_audit_trail_id": "SYS-BOOTSTRAP",
+    "declared_values": ["human-centric", "objective", "transparent"],
+}
+
 class BOSRouter:
     """统一 BOS URI 路由核心。
 
@@ -516,6 +526,11 @@ class BOSRouter:
         """
         count = 0
         rejected_before = len(self._admission_rejections)
+        effective_context = (
+            admission_context
+            if admission_context is not None
+            else ROUTE_BOOTSTRAP_ADMISSION_CONTEXT
+        )
         for svc in poc_services:
             uri = (
                 svc.get("uri", "") if isinstance(svc, dict) else getattr(svc, "uri", "")
@@ -542,7 +557,7 @@ class BOSRouter:
                     if isinstance(svc, dict)
                     else getattr(svc, "description", ""),
                 },
-                admission_context=admission_context,
+                admission_context=effective_context,
             )
             count += int(registered)
         rejected = len(self._admission_rejections) - rejected_before

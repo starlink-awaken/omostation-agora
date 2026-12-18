@@ -28,6 +28,7 @@ def auto_register_from_m1(bos_router=None) -> int:
     """
     import yaml
 
+    from agora.mcp.bos_router import ROUTE_BOOTSTRAP_ADMISSION_CONTEXT
     from agora.mcp.bos_router import bos_router as _br
 
     router = bos_router or _br
@@ -81,6 +82,7 @@ def auto_register_from_m1(bos_router=None) -> int:
                     "steps": len(node.get("steps", [])),
                     "entrypoint": realized.get("entrypoint", ""),
                 },
+                admission_context=ROUTE_BOOTSTRAP_ADMISSION_CONTEXT,
             )
             registered += int(route_registered)
 
