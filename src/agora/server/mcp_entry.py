@@ -229,6 +229,12 @@ def _register_common_routes() -> None:
     )
 
 
+
+
+def _mcp_bind_host() -> str:
+    """Bind address for Agora MCP HTTP/SSE; loopback by default."""
+    return os.environ.get("AGORA_MCP_BIND_HOST", "127.0.0.1").strip() or "127.0.0.1"
+
 def http_main() -> None:
     """Start the Agora MCP server in HTTP mode with proxy initialization.
 
@@ -238,7 +244,7 @@ def http_main() -> None:
     _register_common_routes()
     asyncio.run(
         mcp.run_http_async(
-            host="0.0.0.0", port=int(os.environ.get("AGORA_MCP_HTTP_PORT", "7422"))
+            host=_mcp_bind_host(), port=int(os.environ.get("AGORA_MCP_HTTP_PORT", "7422"))
         )
     )
 
@@ -261,7 +267,7 @@ def sse_main() -> None:
     asyncio.run(
         mcp.run_http_async(
             transport="sse",
-            host="0.0.0.0",
+            host=_mcp_bind_host(),
             port=int(os.environ.get("AGORA_MCP_SSE_PORT", "7431")),
         )
     )
