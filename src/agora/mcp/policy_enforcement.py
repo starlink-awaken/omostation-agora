@@ -84,6 +84,10 @@ SERVER_READ_ONLY_TOOLS: frozenset[str] = frozenset(
         "bos_inbox_triage",
         "bos_inbox_draft",
         "unwatch_resource",
+        # Proxy introspection only observes connection/tool registry state.
+        # It must remain usable when effectful proxy calls require a mandate.
+        "proxy_status",
+        "proxy_list_tools",
     }
 )
 

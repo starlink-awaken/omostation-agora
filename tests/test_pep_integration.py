@@ -201,11 +201,18 @@ class TestRequestHash:
 
 class TestReadOnlyExemption:
     def test_known_read_only_tools(self):
-        for tool in ["read_resource", "list_bos_resources", "bos_health"]:
+        for tool in [
+            "read_resource",
+            "list_bos_resources",
+            "bos_health",
+            "proxy_status",
+            "proxy_list_tools",
+        ]:
             assert is_server_read_only(tool), f"{tool} should be read-only"
 
     def test_mutate_not_read_only(self):
-        assert not is_server_read_only("mutate_resource")
+        for tool in ["mutate_resource", "proxy_call", "proxy_connect", "proxy_remove_service"]:
+            assert not is_server_read_only(tool), f"{tool} must remain effectful"
 
     def test_read_only_exempt_from_mandate(self, monkeypatch):
         """Read-only tools don't need a provider — enforce returns (None, None)."""

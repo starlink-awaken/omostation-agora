@@ -81,7 +81,20 @@ def _register_common_routes() -> None:
             except (json.JSONDecodeError, TypeError):
                 parsed_res = res_content
             return JSONResponse({"status": "ok", "result": parsed_res})
-        except Exception:  # defensive fallback
+        except Exception as exc:  # defensive fallback
+            # Preserve the fail-closed policy boundary while making authorization
+            # failures actionable to callers instead of hiding them as HTTP 500.
+            from agora.mcp.policy_enforcement import PEPDenied
+
+            if isinstance(exc, PEPDenied):
+                return JSONResponse(
+                    {
+                        "error": "policy_denied",
+                        "reason": exc.reason,
+                        "decision_id": exc.decision_id or None,
+                    },
+                    status_code=403,
+                )
             logger.exception("REST tool call failed")
             return JSONResponse({"error": "internal"}, status_code=500)
         finally:
