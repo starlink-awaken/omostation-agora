@@ -20,42 +20,42 @@ jobs:
         working-directory: projects/agora
     steps:
       - name: Check out agora
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: projects/agora
 
       - name: Check out monorepo siblings
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: starlink-awaken/omostation-bus-foundation
           path: projects/bus-foundation
 
       - name: Check out ecos
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: starlink-awaken/omostation-ecos
           path: projects/ecos
 
       - name: Check out family-hub
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: starlink-awaken/omostation-family-hub
           path: projects/family-hub
 
       - name: Check out metaos
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: starlink-awaken/omostation-metaos
           path: projects/metaos
 
       - name: Check out kairon packages
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: starlink-awaken/kairon
           path: projects/knowledge/kairon
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
 
@@ -71,10 +71,10 @@ jobs:
   security:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v7
 
       - name: Security scan (bandit)
         run: uvx bandit -r src -q || true
