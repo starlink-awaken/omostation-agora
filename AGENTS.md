@@ -49,6 +49,7 @@ uv run ruff check "src/"
 
 ## Gotchas
 
+- `mcp_gateway` 启动 backend 的 cwd 通过 `_resolve_workspace_root()` 解析（`WORKSPACE_ROOT`/`OMOSTATION_WORKSPACE_ROOT` 优先，向上找含 `projects/agora` 的目录），不要用 `parents[4]` 充当 Workspace 根（它对应 `projects/`）。
 - Dependabot 语言依赖分组仅含 minor/patch（`update-types`），跨大版本单独开 PR；`groups` 配 `patterns: ["*"]` 会绕过 `ignore` 的 semver-major 限制。
 
 - `BOS 服务清单以 etc/bos-services.yaml 为唯一读源。`

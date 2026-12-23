@@ -12,6 +12,7 @@ Usage:
 from __future__ import annotations
 
 import asyncio
+import os
 import signal
 from pathlib import Path
 
@@ -21,6 +22,24 @@ from agora.mcp_proxy.health import BackendHealthChecker
 from agora.mcp_proxy.manager import ProxyManager
 
 logger = structlog.get_logger(__name__)
+
+
+def _resolve_workspace_root() -> Path:
+    """解析外层 Workspace 根（包含 ``projects/`` 的目录），供相对 ``projects/...`` 参数的 backend 作为 cwd。
+
+    优先 ``WORKSPACE_ROOT`` / ``OMOSTATION_WORKSPACE_ROOT`` 环境变量，其次从本文件向上查找
+    含 ``projects/agora`` 的祖先目录；找不到时回落 ``~/Workspace``（与 mcp/resolver/pool.py 一致）。
+    """
+    for key in ("WORKSPACE_ROOT", "OMOSTATION_WORKSPACE_ROOT"):
+        env = os.environ.get(key, "").strip()
+        if env:
+            return Path(env).expanduser().resolve()
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        if (parent / "projects" / "agora").is_dir():
+            return parent
+    return Path.home() / "Workspace"
+
 
 # ── Known MCP backends ────────────────────────────────────────────
 # Each entry defines how ProxyManager should launch the service.
@@ -316,7 +335,7 @@ async def start_all() -> dict[str, str]:
     # KNOWN_BACKENDS 用相对路径 (projects/knowledge/gbrain, projects/c2g) 和 `--package`,
     # 需 cwd=workspace 根才能解析。给每个 backend 补 workspace 根 cwd。
     # enabled=False 的 backend (本地环境不可用: 包/项目缺失) 跳过, 避免每次报错。
-    workspace_root = Path(__file__).resolve().parents[4]  # agora → projects → workspace
+    workspace_root = _resolve_workspace_root()
     backends = []
     skipped = []
     for svc in KNOWN_BACKENDS:
