@@ -49,6 +49,8 @@ uv run ruff check "src/"
 
 ## Gotchas
 
+- Dependabot 语言依赖分组仅含 minor/patch（`update-types`），跨大版本单独开 PR；`groups` 配 `patterns: ["*"]` 会绕过 `ignore` 的 semver-major 限制。
+
 - `BOS 服务清单以 etc/bos-services.yaml 为唯一读源。`
 - `端口以 https://github.com/starlink-awaken/omostation/blob/main/protocols/port-registry.yaml 为准，不在文档里硬编码。`
 - `server/mcp 类入口不要继续膨胀，新增能力优先落到专门模块。`
