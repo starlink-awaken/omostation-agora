@@ -19,15 +19,15 @@ classifiers = [
     "Topic :: System :: Networking",
 ]
 dependencies = [
-    "cryptography>=50.0.2",
-    "httpx[socks]>=0.28.1",
+    "cryptography>=51.0.1",
+    "httpx[socks]>=0.29.0",
     "structlog>=26.1.0",
-    "fastmcp>=4.2.2",
+    "fastmcp>=4.2.10",
     "pydantic>=2.14.4",
-    "rich>=13.0",
-    "fastapi>=0.165.0",
-    "uvicorn>=0.54.0",
-    "prometheus-client>=0.26.0",
+    "rich>=15.0.0",
+    "fastapi>=0.168.3",
+    "uvicorn>=0.58.0",
+    "prometheus-client>=0.27.0",
     "aiohttp>=3.14.5",
     "bus-foundation",
     "ecos",
@@ -55,8 +55,8 @@ agora-watchdog = "agora.agora_watchdog:main"
 agora-bos-capabilities = "agora.external_resources.capability_provider:CapabilityProvider"
 
 [project.optional-dependencies]
-dev = ["pytest>=9.2.0,<10", "pytest-asyncio>=1.5.0,<2.0", "ruff>=0.17.6", "mypy>=2.4.1"]
-grpc = ["grpcio>=1.85.3", "grpcio-tools>=1.85.3", "protobuf>=7.36.2"]
+dev = ["pytest>=9.2.0,<10", "pytest-asyncio>=1.5.0,<2.0", "ruff>=0.17.8", "mypy>=2.5.0"]
+grpc = ["grpcio>=1.86.1", "grpcio-tools>=1.86.1", "protobuf>=7.37.1"]
 kairon = []  # Decoupled via MCP in Phase 1
 admission = [
     "metaos",
@@ -131,7 +131,7 @@ build-backend = "hatchling.build"
 
 [dependency-groups]
 dev = [
-    "deepeval>=4.3.4",
+    "deepeval>=4.3.7",
     "pytest>=9.2.0,<10",
     "pytest-asyncio>=1.5.0",
 ]
