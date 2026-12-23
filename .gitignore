@@ -6,10 +6,27 @@ bos_metrics.db
 *.db-shm
 *.db-wal
 
-# Python runtime artifacts
+# Python runtime & build artifacts
 __pycache__/
 *.pyc
 *.pyo
+.venv/
+venv/
+dist/
+build/
+*.egg-info/
+
+# Tooling caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Local env & secrets
+.env
+.env.*
+!.env.example
+*.key
+*.pem
 
 # Runtime trace logs (not source code)
 src/trace_log.jsonl
