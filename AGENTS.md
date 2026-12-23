@@ -2,7 +2,7 @@
 type: ssot
 last_updated: 2026-09-04
 owner: governance-team
-last-reviewed: 2026-09-18
+last-reviewed: 2026-12-23
 lifecycle: entry
 status: active
 ---
@@ -54,6 +54,7 @@ uv run ruff check "src/"
 - `server/mcp 类入口不要继续膨胀，新增能力优先落到专门模块。`
 - `能力治理三层闭环 (B1→B2→B3): 度量 → 准入 → 发现。修改 capability 状态必须从使用度量 (bos_metrics) 驱动，不要硬编码 deprecated。`
 - `僵尸能力 (active 声明 + 超 stale_days 零调用) 经 capability_catalog.get() 返回 deprecated 被语义路由拦截；无使用记录的新能力不判僵尸 (避免误杀)。`
+- `uv.lock` 跟踪入库，须随依赖变更一并提交；本地 `.venv/`、`.env*`（除 `.env.example`）与密钥文件已加入 `.gitignore`，禁止入库。
 
 ## Verification
 
