@@ -55,7 +55,7 @@ agora-watchdog = "agora.agora_watchdog:main"
 agora-bos-capabilities = "agora.external_resources.capability_provider:CapabilityProvider"
 
 [project.optional-dependencies]
-dev = ["pytest>=9.2.0,<10", "pytest-asyncio>=1.5.0,<2.0", "ruff>=0.17.6", "mypy>=2.4.1"]
+dev = ["pytest>=9.2.0,<10", "pytest-asyncio>=1.5.0,<2.0", "ruff>=0.17.8", "mypy>=2.4.1"]
 grpc = ["grpcio>=1.85.3", "grpcio-tools>=1.85.3", "protobuf>=7.36.2"]
 kairon = []  # Decoupled via MCP in Phase 1
 admission = [
