@@ -131,7 +131,7 @@ build-backend = "hatchling.build"
 
 [dependency-groups]
 dev = [
-    "deepeval>=4.3.4",
+    "deepeval>=4.3.7",
     "pytest>=9.2.0,<10",
     "pytest-asyncio>=1.5.0",
 ]
