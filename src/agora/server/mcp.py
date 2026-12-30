@@ -622,10 +622,9 @@ except Exception as _capability_lifecycle_exc:  # noqa: BLE001 — optional capa
 async def _init_proxy():
     """Initialize the proxy manager and connect to all configured downstream services.
 
-    Phase 1 — tries ``mcp_bootstrap.scan_and_launch()`` which internally calls
-    ``proxy_manager.start()`` with full configs (command/args/cwd/init_timeout).
-    If bootstrap succeeds, the second ``start()`` call is *skipped* to avoid
-    disconnecting already-connected services.
+    Phase 1 — one authoritative bootstrap loads the explicit profile (or
+    generates defaults on absence) and registers enabled services lazily.
+    An empty result is a valid paused profile, not a fallback trigger.
 
     Phase 2 — syncs HTTP services from ``ServiceRegistry`` → ``ProxyRegistry``
     so that CLI-registered services appear in the proxy tool listing.
@@ -652,19 +651,8 @@ async def _init_proxy():
     set_proxy_manager(pm)
     set_lifecycle_manager(get_lifecycle_manager())
 
-    # ── Phase 1: Try bootstrap (scan_and_launch internally calls start() with full configs) ──
-    bootstrap_results = await mcp_bootstrap.scan_and_launch(pm)
-
-    if not bootstrap_results:
-        # No bootstrap available — load from proxy config file
-        from agora.server.tools_proxy import (
-            _load_proxy_services,  # type: ignore[import-not-found]
-        )
-
-        services = _load_proxy_services()
-        if services:
-            await pm.start(services)
-    # else: scan_and_launch already connected services via _build_enabled_services + proxy_manager.start
+    # Explicit empty/all-disabled is a result, not "bootstrap unavailable".
+    await mcp_bootstrap.scan_and_launch(pm)
 
     # ── Phase 1.5 (P2-5): SSE 进程作唯一 backend owner, 主动拉起 KNOWN_BACKENDS ──
     # 之前 SSE 进程仅 lazy sync (scan_and_launch lazy=True) → backends 连接 0,
@@ -682,10 +670,10 @@ async def _init_proxy():
 
     # ── Phase 2: Register HTTP services from ServiceRegistry ──
     from agora.server.tools_proxy import (
-        _load_proxy_services,  # type: ignore[import-not-found]
+        _load_proxy_policy,  # type: ignore[import-not-found]
     )
 
-    proxy_configs = _load_proxy_services()
+    proxy_configs = _load_proxy_policy()
     await pm.registry.register_from_registry(registry, proxy_configs, lazy=True)
 
     # ── Phase 3: Register proxy tools ──

@@ -178,6 +178,12 @@ class ProxyManager:
             Result string: "ok: N tools registered" or error message.
         """
         name = svc.get("name", "unknown")
+        from agora.mcp_proxy.config_policy import explicitly_enabled
+
+        if not explicitly_enabled(svc):
+            self._configs.pop(name, None)
+            self.registry.discard_saved_config(name)
+            return "skipped: disabled"
         mcp_endpoint = svc.get("mcp_endpoint", "")
         command = svc.get("command", "")
         args = svc.get("args", [])
@@ -370,10 +376,11 @@ class ProxyManager:
         Returns:
             Result string (same format as add_service).
         """
-        config = self._configs.get(name)
-        if not config:
+        config = self.registry.get_saved_config(name)
+        if config is None or config.get("name", name) != name:
+            self._configs.pop(name, None)
             return "not_found"
-        return await self.add_service(config)
+        return await self.add_service({**config, "name": name})
 
     # ── Reference-counted lifecycle ───────────────────────────────────
 

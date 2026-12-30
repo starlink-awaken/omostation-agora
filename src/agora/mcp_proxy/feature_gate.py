@@ -186,6 +186,9 @@ class FeatureGate:
 
     def _load_from_dict(self, data: dict[str, Any]) -> None:
         """从配置 dict 加载。"""
+        # Legacy raw service-list profiles carry no group/domain overrides.
+        if isinstance(data, list):
+            data = {}
         raw_groups = data.get("feature_groups", {})
         raw_domains = data.get("bos_domains", {})
 
@@ -210,10 +213,10 @@ class FeatureGate:
             return default
         return None
 
-    def reload(self) -> None:
-        """强制重载配置。"""
+    def reload(self, config_data: dict[str, Any] | None = None) -> None:
+        """Refresh from the current validated profile or the configured file."""
         self._loaded = False
-        self.load()
+        self.load(config_data)
 
     # ── 持久化 ────────────────────────────────────────────────────
 

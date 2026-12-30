@@ -317,19 +317,35 @@ async def start_all() -> dict[str, str]:
     # 需 cwd=workspace 根才能解析。给每个 backend 补 workspace 根 cwd。
     # enabled=False 的 backend (本地环境不可用: 包/项目缺失) 跳过, 避免每次报错。
     workspace_root = Path(__file__).resolve().parents[4]  # agora → projects → workspace
+    from agora.mcp.mcp_bootstrap import _build_enabled_services, get_data_dir
+    from agora.mcp_proxy.config_policy import parse_services, read_proxy_document
+    from agora.mcp_proxy.feature_gate import FeatureGate
+
+    raw = read_proxy_document(get_data_dir() / "agora-proxy-services.json")
+    if raw is not None:
+        FeatureGate.get_instance().reload(raw if isinstance(raw, dict) else {})
+    # An explicit profile restricts the owner too. Never substitute a known
+    # default command for an explicitly selected service's command.
+    known = {svc["name"] for svc in KNOWN_BACKENDS if svc.get("enabled", True) is True}
+    candidates = KNOWN_BACKENDS if raw is None else [
+        svc for svc in _build_enabled_services(parse_services(raw)) if svc["name"] in known
+    ]
     backends = []
     skipped = []
-    for svc in KNOWN_BACKENDS:
-        if svc.get("enabled", True) is False:
+    for svc in candidates:
+        if svc.get("enabled", True) is not True:
             skipped.append(svc["name"])
             continue
-        if not svc.get("cwd"):
-            svc = dict(svc)
+        svc = dict(svc)
+        if svc.get("command") and not svc.get("cwd"):
             svc["cwd"] = str(workspace_root)
         backends.append(svc)
     if skipped:
         logger.info("mcp_gateway_backends_skipped", names=skipped)
 
+    if not backends:
+        logger.info("mcp_gateway_explicitly_paused")
+        return {}
     results = await manager.start(backends)
     ok_count = sum(1 for v in results.values() if v.startswith("ok"))
     logger.info(

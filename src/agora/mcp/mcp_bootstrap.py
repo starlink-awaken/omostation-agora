@@ -557,26 +557,24 @@ def load_or_generate_config() -> tuple[list[dict[str, Any]], Path]:
     config_path = _get_config_path()
     workspace = _find_workspace_root()
 
-    if config_path.exists():
-        raw = json.loads(config_path.read_text(encoding="utf-8"))
-        services = raw if isinstance(raw, list) else raw.get("services", [])
+    from agora.mcp_proxy.config_policy import parse_services, read_proxy_document
+    from agora.mcp_proxy.feature_gate import FeatureGate
 
-        if services:
-            # Fix stale _workspace field if needed
-            if (
-                isinstance(raw, dict)
-                and workspace
-                and raw.get("_workspace") == "auto-detect"
-            ):
-                raw["_workspace"] = str(workspace)
-                config_path.write_text(
-                    json.dumps(raw, indent=2, ensure_ascii=False), encoding="utf-8"
-                )
-
-            logger.info(
-                "proxy_config_loaded", path=str(config_path), count=len(services)
+    raw = read_proxy_document(config_path)
+    if raw is not None:
+        services = parse_services(raw)
+        # Preserve an intentionally empty profile byte-for-byte.
+        if (
+            services and isinstance(raw, dict) and workspace
+            and raw.get("_workspace") == "auto-detect"
+        ):
+            raw["_workspace"] = str(workspace)
+            config_path.write_text(
+                json.dumps(raw, indent=2, ensure_ascii=False), encoding="utf-8"
             )
-            return services, config_path
+        FeatureGate.get_instance().reload(raw if isinstance(raw, dict) else {})
+        logger.info("proxy_config_loaded", path=str(config_path), count=len(services))
+        return services, config_path
 
     # Generate default config
     logger.info("proxy_config_generating", path=str(config_path))
@@ -592,6 +590,7 @@ def load_or_generate_config() -> tuple[list[dict[str, Any]], Path]:
         "proxy_config_generated", path=str(config_path), count=len(config["services"])
     )
 
+    FeatureGate.get_instance().reload(config)
     return config["services"], config_path
 
 
@@ -666,47 +665,25 @@ def _build_enabled_services(
     Filters config list through FeatureGate (env groups + feature_groups +
     per-service enabled flag) and enriches with workspace cwd for stdio launching.
     """
-    from agora.mcp_proxy.feature_gate import FeatureGate
-
-    gate = FeatureGate.get_instance()
+    from agora.mcp_proxy.config_policy import auto_enabled
 
     workspace = _find_workspace_root()
     result: list[dict[str, Any]] = []
 
     for svc in config_services:
-        # Legacy: skip if explicitly disabled
-        if not svc.get("enabled", True):
+        if not auto_enabled(svc):
             continue
-
-        # FeatureGate check: is_service_enabled handles groups + env overrides
-        name = svc.get("name", "")
-        if name and not gate.is_service_enabled(name, svc):
-            continue
-
-        name = svc.get("name", "")
+        name = svc["name"]
         command = svc.get("command", "")
-        args = svc.get("args", [])
-
-        if not name or not command:
+        endpoint = svc.get("mcp_endpoint", "") or ("stdio" if command else "")
+        if not endpoint:
             continue
-
-        entry: dict[str, Any] = {
-            "name": name,
-            "mcp_endpoint": "stdio",
-            "command": command,
-            "args": args,
-        }
-
-        # Pass through init_timeout (e.g. docker-mcp-gateway needs 30s, agent CLI servers need 15s)
-        init_timeout = svc.get("init_timeout")
-        if init_timeout is not None:
-            entry["init_timeout"] = init_timeout
-
-        if workspace and _check_service_exists(name, workspace):
+        # Retain the selected row's transport metadata (including env,
+        # cwd, admission and timeouts); never borrow a different row's values.
+        entry = {**svc, "mcp_endpoint": endpoint}
+        if command and not entry.get("cwd") and workspace and _check_service_exists(name, workspace):
             entry["cwd"] = str(workspace)
-
         result.append(entry)
-
     return result
 
 
