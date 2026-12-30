@@ -175,7 +175,18 @@ class ProxyRegistry:
             config: Config dict (must contain at least ``mcp_endpoint`` or
                     ``command`` so that :meth:`create_client` can work).
         """
+        from agora.mcp_proxy.config_policy import explicitly_enabled
+
+        if not explicitly_enabled(config):
+            self.discard_saved_config(service_name)
+            return
+        if "name" in config and config["name"] != service_name:
+            raise ValueError("Proxy configuration service identity mismatch")
         self._saved_configs[service_name] = dict(config)
+
+    def discard_saved_config(self, service_name: str) -> None:
+        """Remove lazy reconnect state without disrupting active references."""
+        self._saved_configs.pop(service_name, None)
 
     def get_saved_config(self, service_name: str) -> dict | None:
         """Return saved config for a service, or None."""
@@ -215,9 +226,14 @@ class ProxyRegistry:
 
         Returns True if the service is now connected.
         """
+        from agora.mcp_proxy.config_policy import explicitly_enabled
+
         config = self._saved_configs.get(service_name)
         if not config:
             logger.warning("proxy_lazy_connect_no_config", service=service_name)
+            return False
+        if not explicitly_enabled(config) or config.get("name", service_name) != service_name:
+            self.discard_saved_config(service_name)
             return False
 
         if self.is_connected(service_name):
@@ -365,54 +381,62 @@ class ProxyRegistry:
             proxy_configs: List of explicit proxy configs (for stdio args).
             lazy: If True, only save configs for lazy loading instead of connecting.
         """
+        from agora.mcp_proxy.config_policy import auto_enabled, parse_services
+
         config_map: dict[str, dict] = {}
-        if proxy_configs:
-            for cfg in proxy_configs:
-                name = cfg.get("name")
-                if isinstance(name, str):
-                    config_map[name] = cfg
+        disabled: set[str] = set()
+        if proxy_configs is not None:
+            reviewed = parse_services(proxy_configs)
+            config_map = {row["name"]: row for row in reviewed}
+            disabled = {name for name, row in config_map.items() if not auto_enabled(row)}
+            if not (set(config_map) - disabled):
+                # Explicit empty/all-disabled is a paused auto profile. Do not
+                # retain reconnect configs or disconnect any running clients.
+                self._saved_configs.clear()
+                return
+            for name in disabled:
+                self.discard_saved_config(name)
 
         services = service_registry.list_all()
         for svc in services:
+            svc_cfg = config_map.get(svc.name)
+            if svc.name in disabled or not auto_enabled(svc_cfg or {"name": svc.name}):
+                self.discard_saved_config(svc.name)
+                continue
             if svc.name in self._clients:
-                continue  # already connected
+                continue  # passive sync never tears down an active client
 
-            # HTTP services: use mcp_endpoint from Service
-            if svc.mcp_endpoint and svc.mcp_endpoint.startswith("http"):
-                from agora.core.service_base import (
-                    is_safe_url,  # type: ignore[import-not-found]
-                )
-
-                if not is_safe_url(svc.mcp_endpoint):
-                    logger.warning(
-                        "proxy_skip_unsafe_endpoint",
-                        service=svc.name,
-                        endpoint=svc.mcp_endpoint,
-                    )
-                    continue
-
-                if lazy:
-                    self.save_config(
-                        svc.name, {"name": svc.name, "mcp_endpoint": svc.mcp_endpoint}
-                    )
-                    continue
-
-                client = create_client(svc.name, svc.mcp_endpoint)
-                await self.register_service(svc.name, client)
+            # Explicit transport metadata takes precedence; registered HTTP
+            # endpoints remain available when there is no explicit override.
+            if svc_cfg and (svc_cfg.get("command") or svc_cfg.get("mcp_endpoint")):
+                selected = dict(svc_cfg)
+                endpoint = selected.get("mcp_endpoint", "") or ("stdio" if selected.get("command") else "")
+            elif svc.mcp_endpoint and svc.mcp_endpoint.startswith("http"):
+                endpoint = svc.mcp_endpoint
+                selected = {"name": svc.name, "mcp_endpoint": endpoint}
+            else:
+                # Do not restore a removed stdio config from stale lazy state.
+                if proxy_configs is not None:
+                    self.discard_saved_config(svc.name)
                 continue
 
-            # stdio services: use command/args from proxy configs
-            svc_cfg = config_map.get(svc.name)
-            if svc_cfg:
-                command = svc_cfg.get("command", "")
-                args = svc_cfg.get("args", [])
-                endpoint = svc_cfg.get("mcp_endpoint", "")
-                if command or endpoint:
-                    if lazy:
-                        self.save_config(svc.name, cfg)  # type: ignore[reportPossiblyUnboundVariable]
-                    else:
-                        client = create_client(svc.name, endpoint, command, args)
-                        await self.register_service(svc.name, client)
+            if endpoint.startswith("http"):
+                from agora.core.service_base import is_safe_url  # type: ignore[import-not-found]
+
+                if not is_safe_url(endpoint):
+                    self.discard_saved_config(svc.name)
+                    logger.warning("proxy_skip_unsafe_endpoint", service=svc.name)
+                    continue
+            selected["mcp_endpoint"] = endpoint
+            if lazy:
+                self.save_config(svc.name, selected)
+            else:
+                client = create_client(
+                    svc.name, endpoint, selected.get("command", ""), selected.get("args", []),
+                    cwd=selected.get("cwd"), env=selected.get("env"),
+                    init_timeout=selected.get("init_timeout", 10),
+                )
+                await self.register_service(svc.name, client)
 
         if lazy:
             logger.info(

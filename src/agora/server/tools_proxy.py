@@ -43,33 +43,26 @@ def _get_proxy_manager() -> ProxyManager | None:
     return get_proxy_manager()
 
 
-def _load_proxy_services() -> list[dict]:
-    """Load proxy service configs.
+def _load_proxy_policy() -> list[dict] | None:
+    """Explicit profiles (including empty) take precedence over discovery.
 
-    Priority:
-    1. `agora-proxy-services.json` explicit config (stdio + HTTP services).
-    2. Fallback: Forge asset registry (`assets/registry.json`) — filtered to
-       MCP-tagged services with port > 0, enriched with HTTP MCP endpoint URLs.
-
-    The explicit config takes priority because it contains stdio service configs
-    with command/args that cannot be expressed in the Forge registry alone.
+    Invalid or unreadable profiles propagate the error, never fall through.
+    None means no explicit profile and no Forge discovery source.
     """
-    # Try explicit config first (supports stdio services with command/args)
-    if _PROXY_CONFIG_PATH and _PROXY_CONFIG_PATH.exists():
-        from agora.persistence import json_load  # type: ignore[import-not-found]
+    from agora.mcp_proxy.config_policy import parse_services, read_proxy_document
+    from agora.mcp_proxy.feature_gate import FeatureGate
 
-        data = json_load(_PROXY_CONFIG_PATH, default={})
-        if data:
-            result = data if isinstance(data, list) else data.get("services", [])
-            if result:
-                return result
+    if _PROXY_CONFIG_PATH is not None:
+        raw = read_proxy_document(_PROXY_CONFIG_PATH)
+        if raw is not None:
+            FeatureGate.get_instance().reload(raw if isinstance(raw, dict) else {})
+            return parse_services(raw)
+    return _try_load_forge_registry()
 
-    # Fallback to Forge registry auto-discovery
-    forge_services = _try_load_forge_registry()
-    if forge_services:
-        return forge_services
 
-    return []
+def _load_proxy_services() -> list[dict]:
+    """Compatibility list view for explicit operator-facing proxy tools."""
+    return _load_proxy_policy() or []
 
 
 def _try_load_forge_registry() -> list[dict] | None:
@@ -213,8 +206,8 @@ async def proxy_sync_loop(registry_ref):
             backoff = min(backoff * 2, 120)
             continue
         try:
-            proxy_configs = _load_proxy_services()
-            await pm.registry.register_from_registry(registry_ref, proxy_configs)
+            proxy_configs = _load_proxy_policy()
+            await pm.registry.register_from_registry(registry_ref, proxy_configs, lazy=True)
             backoff = 10  # reset on success
         except Exception:  # defensive fallback
             logger.exception("proxy_sync_loop_error")
@@ -332,7 +325,9 @@ def register_proxy_tools(mcp: FastMCP) -> None:
             pm = ProxyManager()
             set_proxy_manager(pm)
 
-        services = _load_proxy_services()
+        from agora.mcp_proxy.config_policy import auto_enabled
+
+        services = [svc for svc in _load_proxy_services() if auto_enabled(svc)]
         if not services:
             return _ok(
                 {
