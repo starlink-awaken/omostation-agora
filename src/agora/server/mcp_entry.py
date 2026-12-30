@@ -35,20 +35,47 @@ def _register_common_routes() -> None:
     传输下均可用。SSE 模式额外注册 a2a 路由 (在 sse_main 中追加)。
     """
 
-    async def health_endpoint(request):
+    async def live_endpoint(request):
+        return JSONResponse({"service": "agora-mcp", "status": "alive", "live": True})
+
+    async def readiness_report():
+        from agora.server import health_state
         from agora.server.tools_health import health_self_check
 
+        state = health_state.snapshot()
+        base = {"service": "agora-mcp", **state}
+        if not health_state.initialized():
+            return {**base, "status": "unknown", "ready": False, "reason": "startup_or_sync_not_verified"}
         try:
-            result = await health_self_check()
-            return JSONResponse(result)
-        except Exception:  # defensive fallback
-            return JSONResponse(
-                {
-                    "status": "ok",
-                    "service": "agora-mcp",
-                    "tools": len(await mcp.list_tools()),
-                }
-            )
+            result = await health_self_check(notify=False)
+            if not isinstance(result, dict) or result.get("status") not in ("healthy", "degraded", "unknown"):
+                raise ValueError("invalid health observation")
+            observation = result.get("backend_observation")
+            if not isinstance(observation, dict) or observation.get("status") not in (
+                "registry_only", "measured", "unknown"
+            ):
+                raise ValueError("missing backend observation")
+            if observation["status"] == "unknown":
+                result = {**result, "status": "unknown"}
+        except Exception:
+            logger.warning("health_observation_unavailable")
+            return {**base, "status": "unknown", "ready": False, "reason": "health_observation_unavailable"}
+        state = health_state.snapshot()
+        if not health_state.initialized():
+            return {**base, **state, "status": "unknown", "ready": False, "reason": "startup_or_sync_changed"}
+        return {**result, "service": "agora-mcp", **state, "ready": result["status"] == "healthy"}
+
+    async def health_endpoint(request):
+        result = await readiness_report()
+        return JSONResponse(result, status_code=200 if result["ready"] else 503)
+
+    async def ready_endpoint(request):
+        result = await readiness_report()
+        result["health_status"] = result["status"]
+        result["status"] = "ready" if result["ready"] else (
+            "unknown" if result["health_status"] == "unknown" else "not_ready"
+        )
+        return JSONResponse(result, status_code=200 if result["ready"] else 503)
 
     async def tool_call_endpoint(request: Request):
         from agora.server.request_context import reset_http_request, set_http_request
@@ -177,6 +204,8 @@ def _register_common_routes() -> None:
             logger.exception("metrics_scrape_failed")
             return JSONResponse({"error": "metrics_unavailable"}, status_code=500)
 
+    mcp._additional_http_routes.append(Route("/livez", endpoint=live_endpoint))
+    mcp._additional_http_routes.append(Route("/readyz", endpoint=ready_endpoint))
     mcp._additional_http_routes.append(Route("/health", endpoint=health_endpoint))
     mcp._additional_http_routes.append(
         Route("/v1/tools/call", endpoint=tool_call_endpoint, methods=["POST"])

@@ -193,9 +193,11 @@ def _load_memory_os_env() -> None:
 @asynccontextmanager
 async def _proxy_lifespan(server: FastMCP):
     """Initialize proxy connections within mcp.run()'s event loop."""
+    from agora.server import health_state
     from agora.server.dependencies import clear_caches, get_proxy_manager
     from agora.server.tools_proxy import proxy_sync_loop
 
+    health_state.set_startup("starting")
     try:
         _load_memory_os_env()
     except Exception:  # noqa: BLE001 — never block MCP boot
@@ -219,22 +221,29 @@ async def _proxy_lifespan(server: FastMCP):
             _swarm.set_proxy_manager(get_proxy_manager())
             _swarm.start()
             logger.info("swarm_started", role=swarm_role, port=swarm_port)
+        health_state.set_startup("ready")
+        health_state.set_sync("ready")
+        _sync_task.add_done_callback(lambda _task: health_state.set_sync("unknown"))
     except Exception:  # defensive fallback
+        health_state.set_startup("failed")
         logger.exception("proxy_init_in_lifespan")
 
-    yield {}
-
-    if _sync_task is not None:
-        _sync_task.cancel()
+    try:
+        yield {}
+    finally:
+        health_state.set_startup("stopped")
         try:
-            await _sync_task
-        except asyncio.CancelledError:
-            pass
-
-    clear_caches()
-    if _swarm is not None:
-        _swarm.stop()
-        logger.info("swarm_stopped")
+            if _sync_task is not None:
+                _sync_task.cancel()
+                try:
+                    await _sync_task
+                except asyncio.CancelledError:
+                    pass
+        finally:
+            clear_caches()
+            if _swarm is not None:
+                _swarm.stop()
+                logger.info("swarm_stopped")
 
 
 from agora.middleware.middleware import FastMCPAuditMiddleware
@@ -589,9 +598,8 @@ from agora.server.tools_resident import register_resident_tools
 
 register_resident_tools(mcp)  # 2026-08-23: Resident 常驻 Agent 体系 (WP-A~I / ADR-0396)
 
-from agora.server.tools_bcos import register_bcos_tools
-
 from agora.server.tools_anticorrosion import register_anticorrosion_tools
+from agora.server.tools_bcos import register_bcos_tools
 
 register_bcos_tools(mcp)  # 2026-08-23: BCOS 业务域系统 (W1~W4)
 
@@ -640,7 +648,7 @@ async def _init_proxy():
 
     pm = get_proxy_manager()
     if pm is not None:
-        return
+        raise RuntimeError("existing proxy manager does not prove startup in this lifecycle")
 
     # ── Phase 0 (BOS-ONLY): 立即裁剪非 BOS 工具，不等 proxy 初始化 ──
     if os.environ.get("AGORA_BOS_ONLY", "").lower() in ("1", "true", "yes"):
@@ -652,7 +660,9 @@ async def _init_proxy():
     set_lifecycle_manager(get_lifecycle_manager())
 
     # Explicit empty/all-disabled is a result, not "bootstrap unavailable".
-    await mcp_bootstrap.scan_and_launch(pm)
+    from agora.server.health_state import require_start_results
+
+    require_start_results(await mcp_bootstrap.scan_and_launch(pm))
 
     # ── Phase 1.5 (P2-5): SSE 进程作唯一 backend owner, 主动拉起 KNOWN_BACKENDS ──
     # 之前 SSE 进程仅 lazy sync (scan_and_launch lazy=True) → backends 连接 0,
@@ -663,10 +673,11 @@ async def _init_proxy():
         try:
             from agora.auth.mcp_gateway import start_all as _gateway_start_all
 
-            await _gateway_start_all()
+            require_start_results(await _gateway_start_all())
             logger.info("proxy_known_backends_started_via_gateway_owner")
         except Exception:  # defensive: backend 拉起失败不阻塞 boot
             logger.exception("proxy_known_backends_start_failed")
+            raise
 
     # ── Phase 2: Register HTTP services from ServiceRegistry ──
     from agora.server.tools_proxy import (
