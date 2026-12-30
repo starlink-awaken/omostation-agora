@@ -34,7 +34,9 @@ def _workflow_capability_health(required_capabilities: list[str]) -> dict:
     backends = {}
     if pm is not None:
         checker = getattr(pm, "_health_checker", None)
-        if checker is not None and hasattr(checker, "get_all_status"):
+        if checker is not None and not callable(getattr(checker, "get_all_status", None)):
+            collector_failed = True
+        if checker is not None and callable(getattr(checker, "get_all_status", None)):
             backends = checker.get_all_status()
     nodes = []
     try:
@@ -90,7 +92,7 @@ def _resolve_proposal_dir() -> Path:
 # ═══════════════════════════════════════════════════════════════
 
 
-async def health_self_check() -> dict:
+async def health_self_check(*, notify: bool = True) -> dict:
     """Comprehensive health self-check for the Agora gateway.
 
     Reports: uptime, registered services, backend health, proxy status,
@@ -101,10 +103,8 @@ async def health_self_check() -> dict:
     pm = _get_proxy_manager()
 
     # Service registry status
-    all_services = registry.list_all() if hasattr(registry, "list_all") else []
-    healthy_services = (
-        registry.list_healthy() if hasattr(registry, "list_healthy") else []
-    )
+    all_services = registry.list_all()
+    healthy_services = registry.list_healthy()
 
     # Backend health — P2-5: KNOWN_BACKENDS 全为 stdio, BackendHealthChecker 视
     # stdio 为 transient 跳过 heartbeat → _health_checker 恒报 0 (假绿根源)。
@@ -113,6 +113,9 @@ async def health_self_check() -> dict:
     # 已连接服务数 — 量纲不同不能直接对比。backends.total 用已注册服务数
     # (entries 中 name 去重), alive 用 clients 数, 保证同量纲。
     backend_health: dict = {}
+    observation = "registry_only"
+    unknown_backend_names: set[str] = set()
+    collector_failed = False
     backends_alive = 0
     backends_total = 0
     client_names: set[str] = set()
@@ -139,8 +142,19 @@ async def health_self_check() -> dict:
         checker = getattr(pm, "_health_checker", None)
         if checker is not None and hasattr(checker, "get_all_status"):
             try:
-                backend_health = checker.get_all_status()
+                measured = checker.get_all_status()
+                if not isinstance(measured, dict):
+                    raise ValueError("backend observation must be a mapping")
+                observation = "measured"
+                for name, info in measured.items():
+                    if not isinstance(name, str) or not name:
+                        collector_failed = True
+                    elif not isinstance(info, dict) or type(info.get("alive")) is not bool:
+                        unknown_backend_names.add(name)
+                    else:
+                        backend_health[name] = info
             except Exception:  # defensive fallback
+                collector_failed = True
                 backend_health = {}
 
     # Proxy manager status
@@ -183,15 +197,19 @@ async def health_self_check() -> dict:
     dead_backend_names = {
         name
         for name, info in backend_health.items()
-        if isinstance(info, dict) and not info.get("alive", True)
+        if isinstance(info, dict) and info.get("alive") is False
     }
     health_alive_names = {
         name
         for name, info in backend_health.items()
-        if isinstance(info, dict) and info.get("alive", True)
+        if isinstance(info, dict) and info.get("alive") is True
     }
-    all_backend_names = service_names | client_names | health_backend_names
-    alive_backend_names = (client_names | health_alive_names) - dead_backend_names
+    all_backend_names = service_names | client_names | health_backend_names | unknown_backend_names
+    if collector_failed:
+        unknown_backend_names.update(all_backend_names - dead_backend_names - health_alive_names)
+    if collector_failed or unknown_backend_names or pm is None or getattr(pm, "registry", None) is None:
+        observation = "unknown"
+    alive_backend_names = (client_names | health_alive_names) - dead_backend_names - unknown_backend_names
     backends_total = len(all_backend_names)
     backends_alive = len(alive_backend_names & all_backend_names)
     dead_backends = sorted(dead_backend_names)
@@ -201,13 +219,16 @@ async def health_self_check() -> dict:
     if audit_chain.get("checked") and not audit_chain.get("ok"):
         issues.append("audit hashchain broken")
 
-    overall = "healthy" if not issues else "degraded"
+    if observation == "unknown":
+        issues.append("backend observation unavailable or invalid")
+    overall = "unknown" if observation == "unknown" else ("healthy" if not issues else "degraded")
 
     # P4: 健康降级 → 统一告警事件 (防抖 per-status, 恢复时发 recovered)
     try:
         from agora.mcp.agora_alerts import send_alert
+        from agora.server.health_state import initialized
 
-        if overall == "degraded":
+        if notify and initialized() and overall == "degraded":
             send_alert(
                 level="degraded",
                 event="health:degraded",
@@ -217,7 +238,7 @@ async def health_self_check() -> dict:
                 },
                 caller_key="health:degraded",
             )
-        elif overall == "healthy":
+        elif notify and initialized() and overall == "healthy":
             send_alert(
                 level="recovered",
                 event="health:recovered",
@@ -234,6 +255,7 @@ async def health_self_check() -> dict:
     return {
         "format_version": FORMAT_VERSION,
         "status": overall,
+        "backend_observation": {"status": observation, "unknown": sorted(unknown_backend_names)},
         "uptime_seconds": uptime,
         "services": {
             "total": len(all_services),
@@ -248,7 +270,7 @@ async def health_self_check() -> dict:
             "alive": backends_alive,
             # P1 健康分级: standby = 注册但未连接 (环境性/未启动, 非故障)
             # alive + standby + dead = total; dead 仅真实故障
-            "standby": max(backends_total - backends_alive - len(dead_backends), 0),
+            "standby": max(backends_total - backends_alive - len(dead_backends) - len(unknown_backend_names), 0),
             "dead": dead_backends,
             "alive_ratio": round(backends_alive / backends_total, 3)
             if backends_total

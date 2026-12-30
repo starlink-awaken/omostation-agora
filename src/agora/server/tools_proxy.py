@@ -198,18 +198,23 @@ async def proxy_sync_loop(registry_ref):
     """Background task: periodically sync ServiceRegistry -> ProxyRegistry.
     Uses exponential backoff: starts at 10 seconds, doubles up to 120 seconds.
     """
+    from agora.server import health_state
+
     backoff = 10
     while True:
         await asyncio.sleep(backoff)
         pm = _get_proxy_manager()
         if pm is None:
+            health_state.set_sync("unknown")
             backoff = min(backoff * 2, 120)
             continue
         try:
             proxy_configs = _load_proxy_policy()
             await pm.registry.register_from_registry(registry_ref, proxy_configs, lazy=True)
+            health_state.set_sync("ready")
             backoff = 10  # reset on success
         except Exception:  # defensive fallback
+            health_state.set_sync("unknown")
             logger.exception("proxy_sync_loop_error")
             backoff = min(backoff * 2, 120)
 
@@ -560,11 +565,10 @@ def register_proxy_tools(mcp: FastMCP) -> None:
         Returns last heartbeat timestamp, health classification
         (fresh/aging/stale), total log entries, and recent entries.
         """
+        import os
         from datetime import datetime
 
         from agora.server._response import _ok
-
-        import os
 
         gov_log = Path(
             os.environ.get(
@@ -627,11 +631,10 @@ def register_proxy_tools(mcp: FastMCP) -> None:
         counts, cron job health, git status, and ruff lint results
         from runtime.arch_health (workspace 级聚合, L1 共享).
         """
-        import sys
-        from pathlib import Path
-
         # runtime.arch_health (workspace 级聚合, 从 cockpit 提取到 L1 共享, 破跨层 I0→L3)
         import os
+        import sys
+        from pathlib import Path
 
         ws_root = Path(os.environ.get("WORKSPACE_ROOT", str(Path.home() / "Workspace")))
         runtime_src = ws_root / "projects/runtime/src"
